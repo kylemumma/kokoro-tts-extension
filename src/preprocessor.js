@@ -13,6 +13,15 @@ const api = globalThis.browser ?? globalThis.chrome;
 const MODEL_ID = "onnx-community/gemma-4-E2B-it-ONNX";
 const DTYPE = "q4f16"; // 4-bit weights + fp16 activations; smallest WebGPU-compatible build
 
+const SYSTEM_PROMPT =
+  "You are a text-to-speech normalizer. Rewrite the user's text so it can be read " +
+  "aloud naturally. Output ONLY the normalized text — no preamble, notes, or " +
+  "explanation. Your output will go directly into TTS in place of the original user " +
+  "input. Example Input: All electromagnetic waves travel at the speed of light, " +
+  "which is about 3e8 m/s, at least when traveling through air or a vacuum. Example " +
+  "Output: All electromagnetic waves travel at the speed of light, which is about 3 " +
+  "times 10 to the 8 meters per second, at least when traveling through air or a vacuum.";
+
 // This is a *separate* transformers instance from the one kokoro-js bundles, so
 // it has its own env singleton. transformers v4 otherwise defaults ORT's wasm +
 // its dynamically-imported .mjs loader to the jsdelivr CDN, which MV3 blocks
@@ -80,10 +89,24 @@ function load() {
 // this is exercised only by the verify path.
 async function generate(text, { maxNewTokens = 64 } = {}) {
   const { tokenizer, model } = await load();
-  const inputs = tokenizer.apply_chat_template([{ role: "user", content: text }], {
-    add_generation_prompt: true,
-    return_dict: true,
-  });
+  let inputs;
+  try {
+    inputs = tokenizer.apply_chat_template(
+      [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: text },
+      ],
+      { add_generation_prompt: true, return_dict: true }
+    );
+  } catch {
+    // Some Gemma chat templates reject a standalone system role — fold the
+    // instructions into the user turn instead.
+    inputs = tokenizer.apply_chat_template(
+      [{ role: "user", content: `${SYSTEM_PROMPT}\n\n${text}` }],
+      { add_generation_prompt: true, return_dict: true }
+    );
+  }
+  // do_sample: false is greedy decoding — deterministic, equivalent to temperature 0.
   const output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
   const promptLen = inputs.input_ids.dims.at(-1);
   let tokens = output;
@@ -125,7 +148,7 @@ async function runOnce(text) {
   try {
     emitState({ status: "generating" });
     const start = performance.now();
-    const output = await generate(text, { maxNewTokens: 128 });
+    const output = await generate(text, { maxNewTokens: 512 });
     const ms = Math.round(performance.now() - start);
     console.log(`Kokoro preprocessor: generated in ${ms}ms:`, output);
     emitState({ status: "result", output, ms });
