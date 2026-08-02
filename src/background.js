@@ -78,9 +78,6 @@ function bindEscStop() {
   );
 }
 
-// Toolbar click = stop.
-api.action.onClicked.addListener(() => requestStop());
-
 api.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== "background") return;
   if (msg.type === "tts-state") {
