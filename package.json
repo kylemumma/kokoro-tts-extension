@@ -13,6 +13,7 @@
     "synth-check": "node scripts/synth-check.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.2.0",
     "kokoro-js": "^1.2.1"
   },
   "devDependencies": {

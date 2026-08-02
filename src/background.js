@@ -7,7 +7,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 
 const MENU_READ = "kokoro-read-selection";
 const MENU_STOP = "kokoro-stop";
-const DEFAULT_SETTINGS = { voice: "af_heart", speed: 1 };
+const DEFAULT_SETTINGS = { voice: "af_heart", speed: 1, preprocess: true };
 
 api.runtime.onInstalled.addListener(() => {
   api.contextMenus.create(
@@ -85,6 +85,8 @@ api.runtime.onMessage.addListener((msg) => {
     dispatchTtsEngineEvents(msg.state);
   } else if (msg.type === "speak-request") requestSpeak(msg.text, msg.overrides ?? {});
   else if (msg.type === "stop-request") requestStop();
+  else if (msg.type === "load-preprocessor-request") sendToEngine({ type: "load-preprocessor" });
+  else if (msg.type === "preprocess-test-request") sendToEngine({ type: "preprocess-test", text: msg.text });
 });
 
 // ---- chrome.ttsEngine integration (Chrome only; Firefox has no equivalent) ----

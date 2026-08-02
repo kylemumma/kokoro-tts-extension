@@ -1,6 +1,7 @@
 // TTS engine — must run in a DOM-capable context: Chrome's offscreen document,
 // or Firefox's background event page (imported by firefox-background.js).
 import { KokoroTTS, TextSplitterStream, env } from "kokoro-js";
+import { handlePreprocessor } from "./preprocessor.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -145,7 +146,7 @@ function handle(msg) {
   } else if (msg.type === "resume") {
     userPaused = false;
     audioCtx?.resume();
-  }
+  } else if (msg.type === "load-preprocessor" || msg.type === "preprocess-test") handlePreprocessor(msg);
 }
 
 // Firefox path: the router calls the engine directly through this global.
