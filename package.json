@@ -1,0 +1,23 @@
+{
+  "name": "kokoro-tts-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser extension that reads selected text aloud with Kokoro TTS, fully on-device",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "lint:firefox": "web-ext lint --source-dir dist",
+    "run:firefox": "web-ext run --source-dir dist",
+    "smoke": "node scripts/smoke.mjs",
+    "synth-check": "node scripts/synth-check.mjs"
+  },
+  "dependencies": {
+    "kokoro-js": "^1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "puppeteer-core": "^25.3.0",
+    "web-ext": "^8.0.0"
+  }
+}

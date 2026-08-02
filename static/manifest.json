@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "name": "Kokoro TTS",
+  "version": "0.1.0",
+  "description": "Reads selected text aloud with the Kokoro neural text-to-speech model — fully on-device, no server.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["firefox-background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Kokoro TTS (click to stop reading)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html"
+  },
+  "permissions": ["contextMenus", "storage", "offscreen", "activeTab", "scripting", "ttsEngine", "tts"],
+  "tts_engine": {
+    "voices": [
+      { "voice_name": "Kokoro Heart (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Bella (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Nicole (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Aoede (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Kore (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Sarah (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Fenrir (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Michael (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Puck (US English)", "lang": "en-US", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Emma (UK English)", "lang": "en-GB", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Isabella (UK English)", "lang": "en-GB", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro George (UK English)", "lang": "en-GB", "event_types": ["start", "end", "error"] },
+      { "voice_name": "Kokoro Fable (UK English)", "lang": "en-GB", "event_types": ["start", "end", "error"] }
+    ]
+  },
+  "host_permissions": ["https://huggingface.co/*", "https://*.hf.co/*"],
+  "commands": {
+    "read-selection": {
+      "suggested_key": { "default": "Alt+K" },
+      "description": "Read the selected text aloud"
+    },
+    "stop-reading": {
+      "suggested_key": { "default": "Alt+Shift+K" },
+      "description": "Stop reading"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kokoro-tts@kylexd.dev",
+      "strict_min_version": "121.0"
+    }
+  }
+}

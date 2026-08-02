@@ -1,0 +1,157 @@
+// TTS engine — must run in a DOM-capable context: Chrome's offscreen document,
+// or Firefox's background event page (imported by firefox-background.js).
+import { KokoroTTS, TextSplitterStream, env } from "kokoro-js";
+
+const api = globalThis.browser ?? globalThis.chrome;
+
+const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
+
+// MV3 forbids remote code: point onnxruntime at the .wasm/.mjs files bundled
+// with the extension instead of its CDN default.
+env.wasmPaths = api.runtime.getURL("ort/");
+
+let ttsPromise = null;
+let session = 0;
+
+let audioCtx = null;
+let nextTime = 0;
+let userPaused = false;
+const activeSources = new Set();
+
+function emitState(state) {
+  // Firefox: the router lives in this same page — runtime messages are never
+  // delivered to their own sender, so use a direct hook.
+  try {
+    globalThis.__onTtsState?.(state);
+  } catch {}
+  // Chrome: wake the service worker so it can update the badge.
+  api.runtime.sendMessage({ target: "background", type: "tts-state", state }).catch(() => {});
+}
+
+function getTTS() {
+  if (!ttsPromise) {
+    const device = navigator.gpu ? "webgpu" : "wasm";
+    const dtype = device === "webgpu" ? "fp32" : "q8";
+    console.log(`Kokoro: loading model (device=${device}, dtype=${dtype})`);
+    emitState({ speaking: false, status: "loading" });
+    ttsPromise = KokoroTTS.from_pretrained(MODEL_ID, {
+      device,
+      dtype,
+      progress_callback: (p) => {
+        if (p.status === "progress" && p.file?.endsWith(".onnx")) {
+          emitState({ speaking: false, status: "loading", progress: Math.round(p.progress ?? 0) });
+        }
+      },
+    }).catch((e) => {
+      ttsPromise = null;
+      throw e;
+    });
+  }
+  return ttsPromise;
+}
+
+function schedule(raw, onEnded) {
+  if (!audioCtx) audioCtx = new AudioContext({ sampleRate: raw.sampling_rate });
+  // Un-suspend (autoplay policy) — but never override an explicit user pause.
+  if (audioCtx.state === "suspended" && !userPaused) audioCtx.resume();
+  const data = raw.audio instanceof Float32Array ? raw.audio : new Float32Array(raw.audio);
+  const buffer = audioCtx.createBuffer(1, data.length, raw.sampling_rate);
+  buffer.copyToChannel(data, 0);
+  const source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audioCtx.destination);
+  const startAt = Math.max(audioCtx.currentTime + 0.05, nextTime);
+  source.start(startAt);
+  nextTime = startAt + buffer.duration;
+  activeSources.add(source);
+  source.onended = () => {
+    activeSources.delete(source);
+    onEnded();
+  };
+}
+
+function stopPlayback() {
+  for (const source of activeSources) {
+    try {
+      source.stop();
+    } catch {}
+  }
+  activeSources.clear();
+  nextTime = 0;
+}
+
+async function speak({ text, voice = "af_heart", speed = 1, requestId }) {
+  text = (text ?? "").trim();
+  if (!text) return;
+  const id = ++session;
+  stopPlayback();
+  userPaused = false; // a new utterance clears any lingering pause
+  if (audioCtx?.state === "suspended") audioCtx.resume();
+
+  let tts;
+  try {
+    tts = await getTTS();
+  } catch (e) {
+    console.error("Kokoro: model failed to load", e);
+    emitState({ speaking: false, status: "error", message: String(e?.message ?? e), requestId });
+    return;
+  }
+  if (id !== session) return;
+
+  emitState({ speaking: true, status: "synthesizing", requestId });
+
+  const splitter = new TextSplitterStream();
+  splitter.push(text);
+  splitter.close();
+
+  let streamDone = false;
+  const maybeIdle = () => {
+    if (id === session && streamDone && activeSources.size === 0) {
+      emitState({ speaking: false, status: "idle", requestId });
+    }
+  };
+
+  try {
+    for await (const { audio } of tts.stream(splitter, { voice, speed })) {
+      if (id !== session) return;
+      schedule(audio, maybeIdle);
+      emitState({ speaking: true, status: "speaking", requestId });
+    }
+  } catch (e) {
+    if (id === session) {
+      console.error("Kokoro: synthesis failed", e);
+      emitState({ speaking: false, status: "error", message: String(e?.message ?? e), requestId });
+    }
+    return;
+  }
+  streamDone = true;
+  maybeIdle();
+}
+
+function stop() {
+  session++;
+  stopPlayback();
+  userPaused = false;
+  audioCtx?.resume();
+  emitState({ speaking: false, status: "idle" });
+}
+
+function handle(msg) {
+  if (msg.type === "speak") speak(msg);
+  else if (msg.type === "stop") stop();
+  else if (msg.type === "pause") {
+    userPaused = true;
+    audioCtx?.suspend();
+  } else if (msg.type === "resume") {
+    userPaused = false;
+    audioCtx?.resume();
+  }
+}
+
+// Firefox path: the router calls the engine directly through this global.
+globalThis.__kokoroEngine = { handle };
+
+// Chrome path: the service worker reaches the offscreen document via messaging.
+api.runtime.onMessage.addListener((msg) => {
+  if (msg?.target === "engine") handle(msg);
+});
