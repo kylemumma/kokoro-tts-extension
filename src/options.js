@@ -68,7 +68,7 @@ function renderState(s) {
     setBox(aiOriginalEl, "Original text", s.input);
     setBox(aiOutputEl, "Cleaned text", "");
   } else if (s.status === "result") {
-    aiStatusEl.textContent = s.ms != null ? `Done (${s.ms}ms)` : "Done";
+    aiStatusEl.textContent = "";
     setBox(aiOriginalEl, "Original text", s.input);
     setBox(aiOutputEl, "Cleaned text", s.output || "(empty response)");
   } else if (s.status === "error") {
@@ -92,7 +92,7 @@ document.getElementById("preview").addEventListener("click", () => {
   api.runtime.sendMessage({
     target: "background",
     type: "speak-request",
-    text: "Hello! This is Kokoro, reading in your browser, entirely on your own machine.",
+    text: "Hello! This is Kokoro, reading in your browser, entirely on your own machine. I'm even great at reading complex input like sqrt(5.6 * pi) > 1Hz/s",
     overrides: { voice: voiceEl.value, speed: Number(speedEl.value) },
   });
 });
@@ -100,3 +100,19 @@ document.getElementById("preview").addEventListener("click", () => {
 document.getElementById("stop").addEventListener("click", () => {
   api.runtime.sendMessage({ target: "background", type: "stop-request" });
 });
+
+// Report the extension's total storage usage (dominated by the cached model,
+// held in this origin's Cache Storage and shared across all extension contexts).
+function formatBytes(n) {
+  if (!n) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+const storageEl = document.getElementById("storage-usage");
+navigator.storage
+  ?.estimate?.()
+  .then(({ usage }) => {
+    storageEl.textContent = `Storage used: ${formatBytes(usage ?? 0)}`;
+  })
+  .catch(() => {});

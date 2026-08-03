@@ -21,7 +21,12 @@
       }
       h1 {
         font-size: 16px;
+        margin: 0 0 2px;
+      }
+      .subtitle {
         margin: 0 0 12px;
+        font-size: 12px;
+        opacity: 0.7;
       }
       label {
         display: block;
@@ -72,6 +77,10 @@
         font-size: 12px;
         opacity: 0.7;
       }
+      ul#hotkeys {
+        margin: 0 0 14px;
+        padding-left: 20px;
+      }
       .check {
         display: flex;
         align-items: center;
@@ -105,6 +114,7 @@
   </head>
   <body>
     <h1>Kokoro TTS</h1>
+    <p class="subtitle">Free and open source text-to-speech running locally on-device</p>
 
     <label for="voice">Voice</label>
     <select id="voice"></select>
@@ -121,10 +131,10 @@
       <legend>AI text cleanup</legend>
       <label class="check">
         <input id="preprocess" type="checkbox" />
-        Clean up text with Gemma before reading
+        Clean up text with Gemma before reading (recommended)
       </label>
       <p class="subhint" id="preprocess-note">
-        Runs an on-device language model. First use downloads ~3.1 GB once.
+        Improves TTS output by pre-processing text with an on-device Gemma 4 LLM.
       </p>
       <div id="ai-status"></div>
       <div id="ai-original" class="ai-box"></div>
@@ -132,10 +142,17 @@
     </fieldset>
 
     <p class="hint">
-      Select text on any page, then right-click → “Read selection with Kokoro”, or press
-      Alt+K. Press Escape, Alt+Shift+K, or right-click the toolbar icon → “Stop reading” to
-      stop playback. The first use downloads the model (~90–330 MB) once.
+      <strong>Usage:</strong> Select text on any page, then right-click → “Read selection
+      with Kokoro”.
     </p>
+
+    <p class="hint" style="margin-bottom: 4px"><strong>Hotkeys:</strong></p>
+    <ul class="hint" id="hotkeys">
+      <li>Alt+K — read selection</li>
+      <li>Esc — stop speaking</li>
+    </ul>
+
+    <p class="hint" id="storage-usage"></p>
 
     <script type="module" src="options.js"></script>
   </body>
