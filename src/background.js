@@ -28,6 +28,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_READ && info.selectionText) {
     requestSpeak(info.selectionText);
     armEscStop(tab?.id);
+    maybePreprocess(info.selectionText);
   } else if (info.menuItemId === MENU_STOP) requestStop();
 });
 
@@ -45,6 +46,7 @@ api.commands.onCommand.addListener(async (command) => {
     if (text) {
       requestSpeak(text);
       armEscStop(tab.id);
+      maybePreprocess(text);
     }
   } catch {
     // Restricted page (chrome://, addons store, ...) — nothing to read.
@@ -85,9 +87,19 @@ api.runtime.onMessage.addListener((msg) => {
     dispatchTtsEngineEvents(msg.state);
   } else if (msg.type === "speak-request") requestSpeak(msg.text, msg.overrides ?? {});
   else if (msg.type === "stop-request") requestStop();
+  else if (msg.type === "preprocessor-state") persistPreprocessorState(msg.state);
   else if (msg.type === "load-preprocessor-request") sendToEngine({ type: "load-preprocessor" });
   else if (msg.type === "preprocess-test-request") sendToEngine({ type: "preprocess-test", text: msg.text });
 });
+
+// Persist the preprocessor's latest phase so a freshly-opened popup can reflect
+// it. The engine (offscreen document) has no chrome.storage, so it emits state
+// and we store it here. On Firefox the engine shares this page and calls the
+// hook below directly; on Chrome the state arrives as a message (handled above).
+function persistPreprocessorState(state) {
+  api.storage.local.set({ preprocessState: state }).catch(() => {});
+}
+globalThis.__onPreprocessorState = persistPreprocessorState;
 
 // ---- chrome.ttsEngine integration (Chrome only; Firefox has no equivalent) ----
 // Registered voices become usable by chrome.tts consumers (Read Aloud-style
@@ -163,6 +175,15 @@ async function requestSpeak(text, overrides = {}) {
 function requestStop() {
   // Don't spin up an offscreen document just to tell it to stop.
   sendToEngine({ type: "stop" }, { createIfMissing: false });
+}
+
+// When the "AI text cleanup" toggle is on, also run the read text through Gemma.
+// The result is stored so the popup can show it; Kokoro still speaks the original.
+async function maybePreprocess(text) {
+  if (!text?.trim()) return;
+  const { preprocess } = await api.storage.sync.get({ preprocess: true });
+  if (!preprocess) return;
+  sendToEngine({ type: "preprocess-run", text });
 }
 
 async function sendToEngine(msg, { createIfMissing = true } = {}) {

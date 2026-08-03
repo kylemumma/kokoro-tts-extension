@@ -146,7 +146,12 @@ function handle(msg) {
   } else if (msg.type === "resume") {
     userPaused = false;
     audioCtx?.resume();
-  } else if (msg.type === "load-preprocessor" || msg.type === "preprocess-test") handlePreprocessor(msg);
+  } else if (
+    msg.type === "load-preprocessor" ||
+    msg.type === "preprocess-test" ||
+    msg.type === "preprocess-run"
+  )
+    handlePreprocessor(msg);
 }
 
 // Firefox path: the router calls the engine directly through this global.

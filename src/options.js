@@ -53,6 +53,39 @@ if (!hasWebGPU) {
   if (settings.preprocess) api.storage.sync.set({ preprocess: false });
 }
 
+// Render the preprocessor's current phase — model loading/ready, a read
+// generating, the last result, or an error. Used both for live updates and for
+// the state persisted across popup opens.
+function renderState(s) {
+  if (!s) return;
+  if (s.status === "loading") {
+    aiStatusEl.textContent = s.progress != null ? `Downloading… ${s.progress}%` : "Loading…";
+  } else if (s.status === "testing") {
+    aiStatusEl.textContent = "Testing model…";
+  } else if (s.status === "generating") {
+    aiStatusEl.textContent = "Generating…";
+  } else if (s.status === "ready") {
+    aiStatusEl.textContent = "Ready ✓";
+    loadAiEl.disabled = !hasWebGPU;
+    aiSendEl.disabled = !hasWebGPU;
+  } else if (s.status === "result") {
+    aiStatusEl.textContent = s.ms != null ? `Done (${s.ms}ms)` : "Done";
+    aiOutputEl.textContent = s.output || "(empty response)";
+    loadAiEl.disabled = !hasWebGPU;
+    aiSendEl.disabled = !hasWebGPU;
+  } else if (s.status === "error") {
+    aiStatusEl.textContent = `Error: ${s.message ?? "failed"}`;
+    aiOutputEl.textContent = "";
+    loadAiEl.disabled = false;
+    aiSendEl.disabled = !hasWebGPU;
+  }
+}
+
+// Reflect the last known state (e.g. that the model is already loaded, or the
+// output of a highlight-and-read) whenever the popup reopens.
+const { preprocessState } = await api.storage.local.get({ preprocessState: null });
+renderState(preprocessState);
+
 // Temporary: prove the model downloads and generates. Repurposed when the
 // preprocessing behavior is wired into reads.
 loadAiEl.addEventListener("click", () => {
@@ -82,26 +115,7 @@ aiInputEl.addEventListener("keydown", (e) => {
 
 api.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== "background" || msg.type !== "preprocessor-state") return;
-  const s = msg.state ?? {};
-  if (s.status === "loading") {
-    aiStatusEl.textContent = s.progress != null ? `Downloading… ${s.progress}%` : "Loading…";
-  } else if (s.status === "testing") {
-    aiStatusEl.textContent = "Testing model…";
-  } else if (s.status === "generating") {
-    aiStatusEl.textContent = "Generating…";
-  } else if (s.status === "ready") {
-    aiStatusEl.textContent = "Ready ✓";
-    loadAiEl.disabled = !hasWebGPU;
-    aiSendEl.disabled = !hasWebGPU;
-  } else if (s.status === "result") {
-    aiStatusEl.textContent = s.ms != null ? `Done (${s.ms}ms)` : "Done";
-    aiOutputEl.textContent = s.output || "(empty response)";
-    aiSendEl.disabled = !hasWebGPU;
-  } else if (s.status === "error") {
-    aiStatusEl.textContent = `Error: ${s.message ?? "failed"}`;
-    loadAiEl.disabled = false;
-    aiSendEl.disabled = !hasWebGPU;
-  }
+  renderState(msg.state ?? {});
 });
 
 document.getElementById("preview").addEventListener("click", () => {

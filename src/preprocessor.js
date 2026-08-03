@@ -1,7 +1,8 @@
 // Gemma text preprocessor — runs in the same DOM-capable context as the Kokoro
 // engine (Chrome's offscreen document / Firefox's background event page), which
-// is where WebGPU is available. This increment only *loads* the model and can
-// generate on demand for verification; it is NOT yet wired into the read flow.
+// is where WebGPU is available. A highlight-and-read runs the selection through
+// the normalizer and stores the result for the popup to show; Kokoro still
+// speaks the original text (feeding the normalized output to TTS comes later).
 import { AutoTokenizer, Gemma4ForCausalLM, env } from "@huggingface/transformers";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -45,7 +46,8 @@ function emitState(state) {
   try {
     globalThis.__onPreprocessorState?.(state);
   } catch {}
-  // Chrome: reaches the (open) popup and wakes the service worker.
+  // Chrome: reaches the (open) popup and the service worker, which persists it.
+  // (The offscreen document has no chrome.storage, so it can't persist directly.)
   api.runtime
     .sendMessage({ target: "background", type: "preprocessor-state", state })
     .catch(() => {});
@@ -123,7 +125,7 @@ async function generate(text, { maxNewTokens = 64 } = {}) {
 // path and Firefox's direct-call path.
 export async function handlePreprocessor(msg) {
   if (msg.type === "load-preprocessor") return loadAndTest();
-  if (msg.type === "preprocess-test") return runOnce(msg.text);
+  if (msg.type === "preprocess-test" || msg.type === "preprocess-run") return runOnce(msg.text);
 }
 
 async function loadAndTest() {
@@ -146,15 +148,15 @@ async function loadAndTest() {
 async function runOnce(text) {
   if (!text?.trim()) return;
   try {
-    emitState({ status: "generating" });
+    emitState({ status: "generating", input: text });
     const start = performance.now();
     const output = await generate(text, { maxNewTokens: 512 });
     const ms = Math.round(performance.now() - start);
     console.log(`Kokoro preprocessor: generated in ${ms}ms:`, output);
-    emitState({ status: "result", output, ms });
+    emitState({ status: "result", input: text, output, ms });
   } catch (e) {
     console.error("Kokoro preprocessor: generation failed", e);
-    emitState({ status: "error", message: String(e?.message ?? e) });
+    emitState({ status: "error", input: text, message: String(e?.message ?? e) });
   }
 }
 
