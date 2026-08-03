@@ -1,8 +1,7 @@
 // Gemma text preprocessor — runs in the same DOM-capable context as the Kokoro
 // engine (Chrome's offscreen document / Firefox's background event page), which
-// is where WebGPU is available. A highlight-and-read runs the selection through
-// the normalizer and stores the result for the popup to show; Kokoro still
-// speaks the original text (feeding the normalized output to TTS comes later).
+// is where WebGPU is available. When enabled, each read runs its text through
+// the normalizer first and Kokoro speaks the normalized output.
 import { AutoTokenizer, Gemma4ForCausalLM, env } from "@huggingface/transformers";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -121,13 +120,6 @@ async function generate(text, { maxNewTokens = 64 } = {}) {
   return decoded ?? "";
 }
 
-// Delegated from engine.js's handle() so it works on both Chrome's messaging
-// path and Firefox's direct-call path.
-export async function handlePreprocessor(msg) {
-  if (msg.type === "load-preprocessor") return loadAndTest();
-  if (msg.type === "preprocess-test") return runOnce(msg.text);
-}
-
 // Normalize text for speech, surfacing progress/result to the popup. Returns the
 // normalized text, or the original if the model fails so TTS always has input.
 export async function normalize(text) {
@@ -144,38 +136,6 @@ export async function normalize(text) {
     console.error("Kokoro preprocessor: normalization failed, using original text", e);
     emitState({ status: "error", input: text, message: String(e?.message ?? e) });
     return text;
-  }
-}
-
-async function loadAndTest() {
-  try {
-    await load();
-    // Downloads are done but WebGPU init + first inference are silent and slow —
-    // surface a distinct phase so the UI doesn't look stuck at 100%.
-    emitState({ status: "testing" });
-    const start = performance.now();
-    const sample = await generate("Hello, are you working?", { maxNewTokens: 24 });
-    const ms = Math.round(performance.now() - start);
-    console.log(`Kokoro preprocessor: model ready. Test generation (${ms}ms):`, sample);
-    emitState({ status: "ready", sample });
-  } catch (e) {
-    console.error("Kokoro preprocessor: load/generate failed", e);
-    emitState({ status: "error", message: String(e?.message ?? e) });
-  }
-}
-
-async function runOnce(text) {
-  if (!text?.trim()) return;
-  try {
-    emitState({ status: "generating", input: text });
-    const start = performance.now();
-    const output = await generate(text, { maxNewTokens: 512 });
-    const ms = Math.round(performance.now() - start);
-    console.log(`Kokoro preprocessor: generated in ${ms}ms:`, output);
-    emitState({ status: "result", input: text, output, ms });
-  } catch (e) {
-    console.error("Kokoro preprocessor: generation failed", e);
-    emitState({ status: "error", input: text, message: String(e?.message ?? e) });
   }
 }
 

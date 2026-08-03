@@ -86,8 +86,6 @@ api.runtime.onMessage.addListener((msg) => {
   } else if (msg.type === "speak-request") requestSpeak(msg.text, msg.overrides ?? {});
   else if (msg.type === "stop-request") requestStop();
   else if (msg.type === "preprocessor-state") persistPreprocessorState(msg.state);
-  else if (msg.type === "load-preprocessor-request") sendToEngine({ type: "load-preprocessor" });
-  else if (msg.type === "preprocess-test-request") sendToEngine({ type: "preprocess-test", text: msg.text });
 });
 
 // Persist the preprocessor's latest phase so a freshly-opened popup can reflect
