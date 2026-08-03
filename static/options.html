@@ -38,7 +38,7 @@
         font: inherit;
         resize: vertical;
       }
-      #ai-output {
+      .ai-box {
         white-space: pre-wrap;
         word-break: break-word;
         margin: 8px 0 0;
@@ -48,8 +48,15 @@
         background: rgba(128, 128, 128, 0.12);
         font-size: 13px;
       }
-      #ai-output:empty {
+      .ai-box:empty {
         display: none;
+      }
+      .ai-box strong {
+        display: block;
+        opacity: 0.7;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
       .row {
         display: flex;
@@ -120,7 +127,8 @@
         Runs an on-device language model. First use downloads ~3.1 GB once.
       </p>
       <div id="ai-status"></div>
-      <div id="ai-output"></div>
+      <div id="ai-original" class="ai-box"></div>
+      <div id="ai-output" class="ai-box"></div>
     </fieldset>
 
     <p class="hint">

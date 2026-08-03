@@ -10,7 +10,17 @@ const speedValueEl = document.getElementById("speed-value");
 const preprocessEl = document.getElementById("preprocess");
 const preprocessNoteEl = document.getElementById("preprocess-note");
 const aiStatusEl = document.getElementById("ai-status");
+const aiOriginalEl = document.getElementById("ai-original");
 const aiOutputEl = document.getElementById("ai-output");
+
+// Fill a labeled box with plain text (uppercase label + the text), or clear it.
+function setBox(el, label, text) {
+  el.textContent = "";
+  if (!text) return;
+  const strong = document.createElement("strong");
+  strong.textContent = label;
+  el.append(strong, document.createTextNode(text));
+}
 
 for (const { id, label } of VOICES) {
   const option = document.createElement("option");
@@ -55,12 +65,16 @@ function renderState(s) {
     aiStatusEl.textContent = s.progress != null ? `Downloading… ${s.progress}%` : "Loading…";
   } else if (s.status === "generating") {
     aiStatusEl.textContent = "Generating…";
+    setBox(aiOriginalEl, "Original text", s.input);
+    setBox(aiOutputEl, "Cleaned text", "");
   } else if (s.status === "result") {
     aiStatusEl.textContent = s.ms != null ? `Done (${s.ms}ms)` : "Done";
-    aiOutputEl.textContent = s.output || "(empty response)";
+    setBox(aiOriginalEl, "Original text", s.input);
+    setBox(aiOutputEl, "Cleaned text", s.output || "(empty response)");
   } else if (s.status === "error") {
     aiStatusEl.textContent = `Error: ${s.message ?? "failed"}`;
-    aiOutputEl.textContent = "";
+    setBox(aiOriginalEl, "Original text", s.input);
+    setBox(aiOutputEl, "Cleaned text", "");
   }
 }
 
