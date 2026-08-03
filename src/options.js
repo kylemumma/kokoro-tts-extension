@@ -120,7 +120,9 @@ installBtnEl.addEventListener("click", () => {
 function renderState(s) {
   if (!s) return;
   if (s.status === "loading") {
-    aiStatusEl.textContent = s.progress != null ? `Downloading… ${s.progress}%` : "Loading…";
+    // Downloads happen up front via the install gate, so don't surface a
+    // download percentage here; this is just the cached model constructing.
+    aiStatusEl.textContent = "";
   } else if (s.status === "generating") {
     aiStatusEl.textContent = "Generating…";
     setBox(aiOriginalEl, "Original text", s.input);
