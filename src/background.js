@@ -28,7 +28,6 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_READ && info.selectionText) {
     requestSpeak(info.selectionText);
     armEscStop(tab?.id);
-    maybePreprocess(info.selectionText);
   } else if (info.menuItemId === MENU_STOP) requestStop();
 });
 
@@ -46,7 +45,6 @@ api.commands.onCommand.addListener(async (command) => {
     if (text) {
       requestSpeak(text);
       armEscStop(tab.id);
-      maybePreprocess(text);
     }
   } catch {
     // Restricted page (chrome://, addons store, ...) — nothing to read.
@@ -175,15 +173,6 @@ async function requestSpeak(text, overrides = {}) {
 function requestStop() {
   // Don't spin up an offscreen document just to tell it to stop.
   sendToEngine({ type: "stop" }, { createIfMissing: false });
-}
-
-// When the "AI text cleanup" toggle is on, also run the read text through Gemma.
-// The result is stored so the popup can show it; Kokoro still speaks the original.
-async function maybePreprocess(text) {
-  if (!text?.trim()) return;
-  const { preprocess } = await api.storage.sync.get({ preprocess: true });
-  if (!preprocess) return;
-  sendToEngine({ type: "preprocess-run", text });
 }
 
 async function sendToEngine(msg, { createIfMissing = true } = {}) {

@@ -125,7 +125,26 @@ async function generate(text, { maxNewTokens = 64 } = {}) {
 // path and Firefox's direct-call path.
 export async function handlePreprocessor(msg) {
   if (msg.type === "load-preprocessor") return loadAndTest();
-  if (msg.type === "preprocess-test" || msg.type === "preprocess-run") return runOnce(msg.text);
+  if (msg.type === "preprocess-test") return runOnce(msg.text);
+}
+
+// Normalize text for speech, surfacing progress/result to the popup. Returns the
+// normalized text, or the original if the model fails so TTS always has input.
+export async function normalize(text) {
+  if (!text?.trim()) return text;
+  try {
+    emitState({ status: "generating", input: text });
+    const start = performance.now();
+    const output = (await generate(text, { maxNewTokens: 512 })).trim();
+    const ms = Math.round(performance.now() - start);
+    console.log(`Kokoro preprocessor: normalized in ${ms}ms:`, output);
+    emitState({ status: "result", input: text, output, ms });
+    return output || text;
+  } catch (e) {
+    console.error("Kokoro preprocessor: normalization failed, using original text", e);
+    emitState({ status: "error", input: text, message: String(e?.message ?? e) });
+    return text;
+  }
 }
 
 async function loadAndTest() {

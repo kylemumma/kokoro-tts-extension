@@ -1,7 +1,7 @@
 // TTS engine — must run in a DOM-capable context: Chrome's offscreen document,
 // or Firefox's background event page (imported by firefox-background.js).
 import { KokoroTTS, TextSplitterStream, env } from "kokoro-js";
-import { handlePreprocessor } from "./preprocessor.js";
+import { handlePreprocessor, normalize } from "./preprocessor.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -81,13 +81,21 @@ function stopPlayback() {
   nextTime = 0;
 }
 
-async function speak({ text, voice = "af_heart", speed = 1, requestId }) {
+async function speak({ text, voice = "af_heart", speed = 1, requestId, preprocess = false }) {
   text = (text ?? "").trim();
   if (!text) return;
   const id = ++session;
   stopPlayback();
   userPaused = false; // a new utterance clears any lingering pause
   if (audioCtx?.state === "suspended") audioCtx.resume();
+
+  // When enabled, rewrite the text with Gemma first and speak that instead.
+  if (preprocess) {
+    emitState({ speaking: false, status: "synthesizing", requestId });
+    const normalized = await normalize(text);
+    if (id !== session) return; // stopped or superseded while normalizing
+    if (normalized?.trim()) text = normalized.trim();
+  }
 
   let tts;
   try {
@@ -146,11 +154,7 @@ function handle(msg) {
   } else if (msg.type === "resume") {
     userPaused = false;
     audioCtx?.resume();
-  } else if (
-    msg.type === "load-preprocessor" ||
-    msg.type === "preprocess-test" ||
-    msg.type === "preprocess-run"
-  )
+  } else if (msg.type === "load-preprocessor" || msg.type === "preprocess-test")
     handlePreprocessor(msg);
 }
 
