@@ -66,7 +66,7 @@ function renderState(s) {
   } else if (s.status === "generating") {
     aiStatusEl.textContent = "Generating…";
     setBox(aiOriginalEl, "Original text", s.input);
-    setBox(aiOutputEl, "Cleaned text", "");
+    setBox(aiOutputEl, "Cleaned text", s.output || "");
   } else if (s.status === "result") {
     aiStatusEl.textContent = "";
     setBox(aiOriginalEl, "Original text", s.input);

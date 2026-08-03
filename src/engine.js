@@ -1,7 +1,7 @@
 // TTS engine — must run in a DOM-capable context: Chrome's offscreen document,
 // or Firefox's background event page (imported by firefox-background.js).
 import { KokoroTTS, TextSplitterStream, env } from "kokoro-js";
-import { normalize } from "./preprocessor.js";
+import { normalizeInto, stopNormalize } from "./preprocessor.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -85,16 +85,39 @@ async function speak({ text, voice = "af_heart", speed = 1, requestId, preproces
   text = (text ?? "").trim();
   if (!text) return;
   const id = ++session;
+  stopNormalize(); // halt any generation left over from a superseded read
   stopPlayback();
   userPaused = false; // a new utterance clears any lingering pause
   if (audioCtx?.state === "suspended") audioCtx.resume();
 
-  // When enabled, rewrite the text with Gemma first and speak that instead.
+  // Kokoro consumes this stream sentence-by-sentence as text arrives, so it can
+  // start speaking before the producer below has finished.
+  const splitter = new TextSplitterStream();
+
+  // Producer: when cleanup is enabled, Gemma streams its normalized text into
+  // the splitter piece by piece; otherwise the original text goes straight in.
+  let pump = Promise.resolve();
   if (preprocess) {
     emitState({ speaking: false, status: "synthesizing", requestId });
-    const normalized = await normalize(text);
-    if (id !== session) return; // stopped or superseded while normalizing
-    if (normalized?.trim()) text = normalized.trim();
+    let pushed = false;
+    pump = normalizeInto(text, (chunk) => {
+      if (id === session) {
+        splitter.push(chunk);
+        pushed = true;
+      }
+    })
+      .catch((e) => {
+        // Model failed — fall back to speaking the original text so the read
+        // still happens (unless something was already streamed out).
+        console.error("Kokoro preprocessor: normalization failed, using original text", e);
+        if (id === session && !pushed) splitter.push(text);
+      })
+      .finally(() => {
+        if (id === session) splitter.close();
+      });
+  } else {
+    splitter.push(text);
+    splitter.close();
   }
 
   let tts;
@@ -103,15 +126,12 @@ async function speak({ text, voice = "af_heart", speed = 1, requestId, preproces
   } catch (e) {
     console.error("Kokoro: model failed to load", e);
     emitState({ speaking: false, status: "error", message: String(e?.message ?? e), requestId });
+    stopNormalize();
     return;
   }
   if (id !== session) return;
 
   emitState({ speaking: true, status: "synthesizing", requestId });
-
-  const splitter = new TextSplitterStream();
-  splitter.push(text);
-  splitter.close();
 
   let streamDone = false;
   const maybeIdle = () => {
@@ -135,10 +155,12 @@ async function speak({ text, voice = "af_heart", speed = 1, requestId, preproces
   }
   streamDone = true;
   maybeIdle();
+  await pump; // surface any late producer error once playback is scheduled
 }
 
 function stop() {
   session++;
+  stopNormalize();
   stopPlayback();
   userPaused = false;
   audioCtx?.resume();

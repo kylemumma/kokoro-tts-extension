@@ -2,7 +2,13 @@
 // engine (Chrome's offscreen document / Firefox's background event page), which
 // is where WebGPU is available. When enabled, each read runs its text through
 // the normalizer first and Kokoro speaks the normalized output.
-import { AutoTokenizer, Gemma4ForCausalLM, env } from "@huggingface/transformers";
+import {
+  AutoTokenizer,
+  Gemma4ForCausalLM,
+  TextStreamer,
+  InterruptableStoppingCriteria,
+  env,
+} from "@huggingface/transformers";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -85,14 +91,10 @@ function load() {
   return loadPromise;
 }
 
-// Runs the model on `text` and returns the generated string. Behavior wiring
-// (system prompt, feeding output to Kokoro) comes in the next increment; for now
-// this is exercised only by the verify path.
-async function generate(text, { maxNewTokens = 64 } = {}) {
-  const { tokenizer, model } = await load();
-  let inputs;
+// Build the chat-templated model inputs for a piece of text.
+function buildInputs(tokenizer, text) {
   try {
-    inputs = tokenizer.apply_chat_template(
+    return tokenizer.apply_chat_template(
       [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: text },
@@ -102,41 +104,60 @@ async function generate(text, { maxNewTokens = 64 } = {}) {
   } catch {
     // Some Gemma chat templates reject a standalone system role — fold the
     // instructions into the user turn instead.
-    inputs = tokenizer.apply_chat_template(
+    return tokenizer.apply_chat_template(
       [{ role: "user", content: `${SYSTEM_PROMPT}\n\n${text}` }],
       { add_generation_prompt: true, return_dict: true }
     );
   }
-  // do_sample: false is greedy decoding — deterministic, equivalent to temperature 0.
-  const output = await model.generate({ ...inputs, max_new_tokens: maxNewTokens, do_sample: false });
-  const promptLen = inputs.input_ids.dims.at(-1);
-  let tokens = output;
-  try {
-    tokens = output.slice(null, [promptLen, null]); // strip the prompt, keep new tokens
-  } catch {
-    // Slice shape mismatch — fall back to decoding the full sequence.
-  }
-  const [decoded] = tokenizer.batch_decode(tokens, { skip_special_tokens: true });
-  return decoded ?? "";
 }
 
-// Normalize text for speech, surfacing progress/result to the popup. Returns the
-// normalized text, or the original if the model fails so TTS always has input.
-export async function normalize(text) {
-  if (!text?.trim()) return text;
+// The stopping criterion for the generation currently in flight, so a stop /
+// superseding read can halt Gemma mid-stream instead of letting it run to the
+// end on the GPU. Only one generation runs at a time (engine is session-gated).
+let currentStopper = null;
+
+// Stream the normalized text for `text`, invoking onChunk with each decoded
+// piece as the model produces it — so Kokoro can start speaking the first
+// sentence before the whole passage is generated. Surfaces progress/result to
+// the popup and resolves with the full normalized string. Throws on failure;
+// the caller falls back to the original text so TTS always has input.
+export async function normalizeInto(text, onChunk) {
+  const { tokenizer, model } = await load();
+  const inputs = buildInputs(tokenizer, text);
+  emitState({ status: "generating", input: text });
+  let output = "";
+  const streamer = new TextStreamer(tokenizer, {
+    skip_prompt: true, // don't replay the prompt tokens
+    skip_special_tokens: true, // don't emit <end_of_turn> etc.
+    callback_function: (piece) => {
+      output += piece;
+      onChunk(piece);
+      emitState({ status: "generating", input: text, output });
+    },
+  });
+  const stopper = new InterruptableStoppingCriteria();
+  currentStopper = stopper;
+  const start = performance.now();
   try {
-    emitState({ status: "generating", input: text });
-    const start = performance.now();
-    const output = (await generate(text, { maxNewTokens: 512 })).trim();
-    const ms = Math.round(performance.now() - start);
-    console.log(`Kokoro preprocessor: normalized in ${ms}ms:`, output);
-    emitState({ status: "result", input: text, output, ms });
-    return output || text;
-  } catch (e) {
-    console.error("Kokoro preprocessor: normalization failed, using original text", e);
-    emitState({ status: "error", input: text, message: String(e?.message ?? e) });
-    return text;
+    // do_sample: false is greedy decoding — deterministic, equivalent to temp 0.
+    await model.generate({
+      ...inputs,
+      streamer,
+      stopping_criteria: stopper,
+      max_new_tokens: 512,
+      do_sample: false,
+    });
+  } finally {
+    if (currentStopper === stopper) currentStopper = null;
   }
+  const ms = Math.round(performance.now() - start);
+  const trimmed = output.trim();
+  console.log(`Kokoro preprocessor: normalized in ${ms}ms:`, trimmed);
+  emitState({ status: "result", input: text, output: trimmed, ms });
+  return trimmed;
 }
 
-export { load, generate };
+// Halt any in-flight normalization (user stopped, or a new read superseded it).
+export function stopNormalize() {
+  currentStopper?.interrupt();
+}
