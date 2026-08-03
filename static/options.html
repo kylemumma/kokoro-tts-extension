@@ -110,11 +110,74 @@
         font-weight: 600;
         padding: 0 4px;
       }
+      #install-panel {
+        margin-bottom: 4px;
+        border: 1px solid rgba(214, 158, 0, 0.7);
+        border-left-width: 4px;
+        border-radius: 6px;
+        padding: 12px;
+        background: rgba(240, 180, 0, 0.14);
+      }
+      @media (prefers-color-scheme: dark) {
+        #install-panel {
+          background: rgba(240, 180, 0, 0.12);
+        }
+      }
+      #install-panel p {
+        margin: 0 0 10px;
+        font-size: 13px;
+      }
+      #install-panel .install-title {
+        font-weight: 700;
+        font-size: 14px;
+        color: #8a6100;
+      }
+      @media (prefers-color-scheme: dark) {
+        #install-panel .install-title {
+          color: #f0c040;
+        }
+      }
+      #install-btn {
+        font-weight: 600;
+        color: #fff;
+        background: #d69e00;
+        border: 1px solid #b88500;
+        border-radius: 4px;
+      }
+      #install-btn:disabled {
+        cursor: default;
+        opacity: 0.6;
+      }
+      #install-status {
+        margin: 10px 0 0;
+        min-height: 1em;
+        font-size: 12px;
+        opacity: 0.85;
+      }
+      #install-status:empty {
+        display: none;
+      }
+      /* Until the models are installed, the popup shows only the title and the
+         install dialogue — nothing else. */
+      body.pre-install > *:not(h1):not(.subtitle):not(#install-panel) {
+        display: none;
+      }
     </style>
   </head>
   <body>
     <h1>Kokoro TTS</h1>
     <p class="subtitle">Free and open source text-to-speech running locally on-device</p>
+
+    <div id="install-panel" hidden>
+      <p class="install-title">⚠️ Setup required — install the models</p>
+      <p>
+        Kokoro runs entirely on your device. The text-to-speech model will be installed once and
+        stored locally (<span id="install-size">…</span>). The following models will be installed:
+        <span id="install-models">…</span>.
+      </p>
+      <button id="install-btn">Install models</button>
+      <p id="install-status"></p>
+    </div>
 
     <label for="voice">Voice</label>
     <select id="voice"></select>

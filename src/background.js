@@ -86,7 +86,39 @@ api.runtime.onMessage.addListener((msg) => {
   } else if (msg.type === "speak-request") requestSpeak(msg.text, msg.overrides ?? {});
   else if (msg.type === "stop-request") requestStop();
   else if (msg.type === "preprocessor-state") persistPreprocessorState(msg.state);
+  else if (msg.type === "install-request") requestInstall();
+  else if (msg.type === "install-state") handleInstallState(msg.state);
 });
+
+// The models don't download until the user explicitly installs them. This flag
+// (set once an install finishes) gates every read; until it's true, a read just
+// opens the popup so the user sees the install prompt instead of downloading
+// multiple GB silently.
+async function areModelsInstalled() {
+  const { modelsInstalled } = await api.storage.local.get({ modelsInstalled: false });
+  return modelsInstalled === true;
+}
+
+function openInstallUI() {
+  // A context-menu/hotkey read is a user gesture, so action.openPopup() is
+  // permitted; fall back to the options page (same options.html) if it isn't.
+  return Promise.resolve(api.action.openPopup?.()).catch(() => api.runtime.openOptionsPage?.());
+}
+
+// Kick off the install in the engine, passing the current cleanup setting so it
+// knows whether to also download Gemma.
+async function requestInstall() {
+  const { preprocess } = await api.storage.sync.get(DEFAULT_SETTINGS);
+  sendToEngine({ type: "install", preprocess });
+}
+
+// Persist the "installed" flag once the engine reports the install finished, so
+// later reads pass the gate. (Firefox reaches this via the hook below; Chrome
+// via the install-state message handled in the router above.)
+function handleInstallState(state) {
+  if (state?.status === "ready") api.storage.local.set({ modelsInstalled: true }).catch(() => {});
+}
+globalThis.__onInstallState = handleInstallState;
 
 // Persist the preprocessor's latest phase so a freshly-opened popup can reflect
 // it. The engine (offscreen document) has no chrome.storage, so it emits state
@@ -133,7 +165,14 @@ function dispatchTtsEngineEvents(state) {
 }
 
 if (api.ttsEngine) {
-  api.ttsEngine.onSpeak.addListener((utterance, options, sendTtsEvent) => {
+  api.ttsEngine.onSpeak.addListener(async (utterance, options, sendTtsEvent) => {
+    if (!(await areModelsInstalled())) {
+      // External speechSynthesis caller — no popup to show, so surface an error.
+      try {
+        sendTtsEvent({ type: "error", errorMessage: "Kokoro models are not installed. Open the extension to install them." });
+      } catch {}
+      return;
+    }
     interruptTtsClients();
     const requestId = nextRequestId++;
     ttsClients.set(requestId, { sendTtsEvent, started: false, textLength: utterance.length });
@@ -163,6 +202,7 @@ function updateBadge(state) {
 
 async function requestSpeak(text, overrides = {}) {
   if (!text?.trim()) return;
+  if (!(await areModelsInstalled())) return openInstallUI(); // show the install prompt, don't read
   interruptTtsClients(); // a menu/shortcut speak supersedes any chrome.tts utterance
   const settings = await api.storage.sync.get(DEFAULT_SETTINGS);
   sendToEngine({ type: "speak", text, ...settings, ...overrides });

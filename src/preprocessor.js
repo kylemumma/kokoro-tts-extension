@@ -61,7 +61,10 @@ function emitState(state) {
 // Idempotent model load, mirroring getTTS() in engine.js. The model is split
 // across several files that download concurrently, so aggregate their bytes into
 // one overall percentage instead of reporting whichever file reported last.
-function load() {
+// `onProgress` (optional) receives the aggregate download percentage — the
+// install flow uses it to report Gemma's progress on the install channel. Only
+// honoured on the first call that triggers the download (the load is cached).
+function load(onProgress) {
   if (!loadPromise) {
     const bytesByFile = new Map(); // file -> { loaded, total }
     emitState({ status: "loading", progress: 0 });
@@ -79,7 +82,11 @@ function load() {
             loaded += b.loaded;
             total += b.total;
           }
-          if (total > 0) emitState({ status: "loading", progress: Math.floor((loaded / total) * 100) });
+          if (total > 0) {
+            const progress = Math.floor((loaded / total) * 100);
+            emitState({ status: "loading", progress });
+            onProgress?.(progress);
+          }
         },
       });
       return { tokenizer, model };
@@ -89,6 +96,13 @@ function load() {
     });
   }
   return loadPromise;
+}
+
+// Download + cache the model without generating anything — used by the popup's
+// explicit "Install models" action. Resolves once the model is ready; forwards
+// download percentages to onProgress.
+export function loadModel(onProgress) {
+  return load(onProgress);
 }
 
 // Build the chat-templated model inputs for a piece of text.

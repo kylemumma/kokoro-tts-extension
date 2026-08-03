@@ -1,7 +1,7 @@
 // TTS engine — must run in a DOM-capable context: Chrome's offscreen document,
 // or Firefox's background event page (imported by firefox-background.js).
 import { KokoroTTS, TextSplitterStream, env } from "kokoro-js";
-import { normalizeInto, stopNormalize } from "./preprocessor.js";
+import { normalizeInto, stopNormalize, loadModel } from "./preprocessor.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -29,7 +29,21 @@ function emitState(state) {
   api.runtime.sendMessage({ target: "background", type: "tts-state", state }).catch(() => {});
 }
 
-function getTTS() {
+// Progress/result of an explicit "Install models" action. Same dual dispatch as
+// emitState: a direct hook for Firefox (shared page), plus a broadcast the open
+// popup receives and the service worker persists the completion flag from.
+function emitInstall(state) {
+  try {
+    globalThis.__onInstallState?.(state);
+  } catch {}
+  api.runtime.sendMessage({ target: "background", type: "install-state", state }).catch(() => {});
+}
+
+// `onProgress` (optional) receives the download percentage — the explicit
+// install flow uses it to report Kokoro's progress on the install channel. The
+// model load itself is cached in ttsPromise, so onProgress is only honoured on
+// the first call that actually triggers the download.
+function getTTS(onProgress) {
   if (!ttsPromise) {
     const device = navigator.gpu ? "webgpu" : "wasm";
     const dtype = device === "webgpu" ? "fp32" : "q8";
@@ -40,7 +54,9 @@ function getTTS() {
       dtype,
       progress_callback: (p) => {
         if (p.status === "progress" && p.file?.endsWith(".onnx")) {
-          emitState({ speaking: false, status: "loading", progress: Math.round(p.progress ?? 0) });
+          const progress = Math.round(p.progress ?? 0);
+          emitState({ speaking: false, status: "loading", progress });
+          onProgress?.(progress);
         }
       },
     }).catch((e) => {
@@ -158,6 +174,25 @@ async function speak({ text, voice = "af_heart", speed = 1, requestId, preproces
   await pump; // surface any late producer error once playback is scheduled
 }
 
+// Explicit "Install models" action from the popup: download + cache Kokoro
+// (always) and Gemma (only when WebGPU is present and cleanup is enabled), so
+// nothing downloads silently on a later read. Reports progress + completion on
+// the install channel; the service worker persists the "installed" flag on ready.
+async function install({ preprocess = false } = {}) {
+  try {
+    emitInstall({ status: "downloading", phase: "speech", progress: 0 });
+    await getTTS((progress) => emitInstall({ status: "downloading", phase: "speech", progress }));
+    if (preprocess && navigator.gpu) {
+      emitInstall({ status: "downloading", phase: "cleanup", progress: 0 });
+      await loadModel((progress) => emitInstall({ status: "downloading", phase: "cleanup", progress }));
+    }
+    emitInstall({ status: "ready" });
+  } catch (e) {
+    console.error("Kokoro: model install failed", e);
+    emitInstall({ status: "error", message: String(e?.message ?? e) });
+  }
+}
+
 function stop() {
   session++;
   stopNormalize();
@@ -169,6 +204,7 @@ function stop() {
 
 function handle(msg) {
   if (msg.type === "speak") speak(msg);
+  else if (msg.type === "install") install(msg);
   else if (msg.type === "stop") stop();
   else if (msg.type === "pause") {
     userPaused = true;
